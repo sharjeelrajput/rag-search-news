@@ -9,12 +9,20 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "@prisma/client": "^7.10.1",
+    "fast-xml-parser": "^5.12.1",
+    "jsdom": "^29.1.1",
+    "mongodb": "^7.10.0",
     "next": "16.5.0",
+    "prisma": "^8.0.0-rc.40",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "twitter-api-v2": "^1.31.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

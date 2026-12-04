@@ -1,0 +1,25 @@
+import { MongoClient } from "mongodb";
+
+const globalForMongo = globalThis as typeof globalThis & {
+  mongoClientPromise?: Promise<MongoClient>;
+};
+
+export async function getMongoDb() {
+  const uri = process.env.MONGODB_URI;
+  if (!uri) {
+    throw new Error("MONGODB_URI is not configured");
+  }
+
+  const clientPromise =
+    globalForMongo.mongoClientPromise ??
+    (globalForMongo.mongoClientPromise = new MongoClient(uri).connect());
+
+  try {
+    return (await clientPromise).db();
+  } catch (error) {
+    if (globalForMongo.mongoClientPromise === clientPromise) {
+      delete globalForMongo.mongoClientPromise;
+    }
+    throw error;
+  }
+}
