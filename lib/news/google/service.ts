@@ -51,37 +51,39 @@ export async function fetchDay(date: string, cats: Category[] = ALL_CATEGORIES, 
 /** Upsert feed items, then (optionally) resolve URL + scrape full text for pending ones. */
 export async function storeAndEnrich(
   items: FeedItem[],
-  opts: { date: string; full?: boolean; concurrency?: number }
+  opts: { date: string; full?: boolean; concurrency?: number },
+  report?: (event: any) => void
 ): Promise<NewsArticle[]> {
   if (!items.length) return [];
   const { date, full = true, concurrency = 5 } = opts;
   const collection = (await getMongoDb()).collection<NewsArticle>("news_articles");
   const ids = items.map((i) => i.id);
-  console.log(`storeAndEnrich: ${items.length} items, full=${full}, concurrency=${concurrency}`);
+
   await collection.bulkWrite(
-    items.map((item) => ({
-      updateOne: {
-        filter: { _id: item.id },
-        update: {
-          $setOnInsert: {
-            guid: item.guid,
-            title: item.title,
-            googleLink: item.googleLink,
-            source: item.source,
-            sourceUrl: item.sourceUrl,
-            publishedAt: item.publishedAt,
-            date,
-            description: item.description,
-            isTechnology: item.categories.includes("technology"),
-            status: "pending",
-            embedded: false,
-            fetchedAt: new Date(),
+    items.map((item) => (
+      {
+        updateOne: {
+          filter: { _id: item.id },
+          update: {
+            $setOnInsert: {
+              guid: item.guid,
+              title: item.title,
+              googleLink: item.googleLink,
+              source: item.source,
+              sourceUrl: item.sourceUrl,
+              publishedAt: item.publishedAt,
+              date,
+              description: item.description,
+              isTechnology: item.categories.includes("technology"),
+              status: "pending",
+              embedded: false,
+              fetchedAt: new Date(),
+            },
+            $addToSet: { categories: { $each: item.categories } },
           },
-          $addToSet: { categories: { $each: item.categories } },
+          upsert: true,
         },
-        upsert: true,
-      },
-    }))
+      }))
   );
 
   if (full) {
@@ -92,6 +94,13 @@ export async function storeAndEnrich(
       pending.map((doc) =>
         limit(async () => {
           try {
+            report?.({
+              title: `Scraping ${doc.title}`,
+              step: "fetching",
+              type: "info",
+              message: "Fetching article content",
+            });
+
             const url = await decodeGoogleNewsUrl(doc.googleLink);
             if (!url) throw new Error("decode_failed");
             const article = await extractArticle(url);
@@ -106,6 +115,12 @@ export async function storeAndEnrich(
               { $set: { url, ...article, isTechnology, status: "done" } }
             );
           } catch (error) {
+            // report?.({
+            //   title: `Failed to scrape ${doc.title}`,
+            //   step: "fetching",
+            //   type: "error",
+            //   message: "Failed to fetch article content",
+            // });
             await collection.updateOne(
               { _id: doc._id },
               {
@@ -115,6 +130,7 @@ export async function storeAndEnrich(
                 },
               }
             );
+
           }
         })
       )
