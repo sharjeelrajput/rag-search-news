@@ -56,7 +56,7 @@ async function fetchWithRetry(url: string, tries = 3): Promise<Response> {
 export async function fetchCategoryFeed(category: Category, date: string): Promise<FeedItem[]> {
   const q = encodeURIComponent(`${CATEGORIES[category]} after:${date} before:${addDays(date, 1)}`);
   const url = `https://news.google.com/rss/search?q=${q}&hl=en-US&gl=US&ceid=US:en`;
-
+console.log(`fetchCategoryFeed: ${category} ${date} -> ${url}`);
   const res = await fetchWithRetry(url);
   if (!res.ok) throw new Error(`RSS ${category} ${date}: ${res.status}`);
 
