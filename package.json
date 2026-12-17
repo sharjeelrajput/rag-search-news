@@ -27,6 +27,8 @@
     "prisma": "^8.0.0-rc.40",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "sentence-splitter": "^5.1.0",
     "twitter-api-v2": "^1.31.0"
   },

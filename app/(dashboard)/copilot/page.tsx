@@ -2,6 +2,8 @@
 "use client";
 
 import { useState, FormEvent } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 type Source = {
   citationId: number;
@@ -23,6 +25,66 @@ const suggestions = [
   "Summarize recent technology news.",
   "What are the latest economic developments?",
 ];
+
+const markdownComponents: Components = {
+  a: ({ children, href }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
+    >
+      {children}
+    </a>
+  ),
+  blockquote: ({ children }) => (
+    <blockquote className="my-4 border-l-2 border-gray-600 pl-4 text-gray-400">
+      {children}
+    </blockquote>
+  ),
+  code: ({ children }) => (
+    <code className="rounded bg-gray-800 px-1.5 py-0.5 font-mono text-sm text-blue-200">
+      {children}
+    </code>
+  ),
+  h1: ({ children }) => (
+    <h1 className="mb-3 mt-6 text-2xl font-semibold text-white">{children}</h1>
+  ),
+  h2: ({ children }) => (
+    <h2 className="mb-3 mt-5 text-xl font-semibold text-white">{children}</h2>
+  ),
+  h3: ({ children }) => (
+    <h3 className="mb-2 mt-4 text-lg font-semibold text-white">{children}</h3>
+  ),
+  li: ({ children }) => <li className="my-1 pl-1">{children}</li>,
+  ol: ({ children }) => (
+    <ol className="my-3 list-decimal space-y-1 pl-6">{children}</ol>
+  ),
+  p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
+  pre: ({ children }) => (
+    <pre className="my-4 overflow-x-auto rounded-lg bg-gray-900 p-4 text-sm">
+      {children}
+    </pre>
+  ),
+  table: ({ children }) => (
+    <div className="my-4 overflow-x-auto">
+      <table className="w-full border-collapse text-left text-sm">
+        {children}
+      </table>
+    </div>
+  ),
+  td: ({ children }) => (
+    <td className="border border-gray-700 px-3 py-2">{children}</td>
+  ),
+  th: ({ children }) => (
+    <th className="border border-gray-700 bg-gray-900 px-3 py-2 font-semibold">
+      {children}
+    </th>
+  ),
+  ul: ({ children }) => (
+    <ul className="my-3 list-disc space-y-1 pl-6">{children}</ul>
+  ),
+};
 
 export default function CopilotPage() {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -158,11 +220,20 @@ export default function CopilotPage() {
                 <div
                   className={
                     message.role === "user"
-                      ? "rounded-2xl bg-blue-600 px-5 py-3"
-                      : "whitespace-pre-wrap leading-7 text-gray-200"
+                      ? "whitespace-pre-wrap rounded-2xl bg-blue-600 px-5 py-3"
+                      : "leading-7 text-gray-200"
                   }
                 >
-                  {message.content}
+                  {message.role === "user" ? (
+                    message.content
+                  ) : (
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={markdownComponents}
+                    >
+                      {message.content}
+                    </ReactMarkdown>
+                  )}
                 </div>
 
                 {message.sources && message.sources.length > 0 && (
