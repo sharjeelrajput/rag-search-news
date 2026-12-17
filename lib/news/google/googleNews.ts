@@ -29,6 +29,7 @@ export interface FeedItem {
   publishedAt: Date;
   description: string;
   categories: Category[];
+  rss: Record<string, unknown>;
 }
 
 const parser = new XMLParser({
@@ -37,7 +38,7 @@ const parser = new XMLParser({
   isArray: (name) => name === "item",
 });
 
-const addDays = (date: string, n: number) => {
+export const addDays = (date: string, n: number) => {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
@@ -52,9 +53,9 @@ async function fetchWithRetry(url: string, tries = 3): Promise<Response> {
   }
 }
 
-/** One category, one calendar day (UTC window). Max ~100 items per call (Google limit). */
-export async function fetchCategoryFeed(category: Category, date: string): Promise<FeedItem[]> {
-  const q = encodeURIComponent(`${CATEGORIES[category]} after:${date} before:${addDays(date, 1)}`);
+/** One category within a date window. Max ~100 items per call (Google limit). */
+export async function fetchCategoryFeed(category: Category, date: string, datefeed: string): Promise<FeedItem[]> {
+  const q = encodeURIComponent(`${CATEGORIES[category]} after:${date} before:${datefeed}`);
   const url = `https://news.google.com/rss/search?q=${q}&hl=en-US&gl=US&ceid=US:en`;
 console.log(`fetchCategoryFeed: ${category} ${date} -> ${url}`);
   const res = await fetchWithRetry(url);
@@ -83,6 +84,7 @@ console.log(`fetchCategoryFeed: ${category} ${date} -> ${url}`);
         publishedAt: new Date(it.pubDate),
         description: String(it.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
         categories: [category],
+        rss: it,
       };
     });
 }

@@ -1,0 +1,8 @@
+// RUN IN POWERSHELL
+docker run -d `
+  --name qdrant-new `
+  --restart unless-stopped `
+  -p 6335:6333 `
+  -p 6336:6334 `
+  -v qdrant_new_data:/qdrant/storage `
+  qdrant/qdrant:v1.20.0

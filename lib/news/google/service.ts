@@ -1,7 +1,7 @@
 import pLimit from "p-limit";
 import type { Document } from "mongodb";
 import { getMongoDb } from "@/lib/mongodb";
-import { ALL_CATEGORIES, Category, FeedItem, fetchCategoryFeed } from "./googleNews";
+import { addDays, ALL_CATEGORIES, Category, FeedItem, fetchCategoryFeed } from "./googleNews";
 
 import { extractArticle } from "./extract";
 
@@ -21,6 +21,7 @@ export interface NewsArticle extends Document {
   categories: Category[];
   isTechnology: boolean;
   description?: string;
+  rss?: Record<string, unknown>;
   content?: string; // full article text
   excerpt?: string;
   author?: string;
@@ -32,9 +33,14 @@ export interface NewsArticle extends Document {
   fetchedAt: Date;
 }
 
-/** All categories for one day, de-duplicated; an article keeps every category it appeared under. */
-export async function fetchDay(date: string, cats: Category[] = ALL_CATEGORIES, perCategory = 100) {
-  const results = await Promise.allSettled(cats.map((c) => fetchCategoryFeed(c, date)));
+/** All categories within a date window, de-duplicated; articles keep every matching category. */
+export async function fetchDay(
+  date: string,
+  cats: Category[] = ALL_CATEGORIES,
+  perCategory = 100,
+  datefeed = addDays(date, 1)
+) {
+  const results = await Promise.allSettled(cats.map((c) => fetchCategoryFeed(c, date, datefeed)));
   const map = new Map<string, FeedItem>();
 
   results.forEach((r, i) => {
@@ -48,7 +54,7 @@ export async function fetchDay(date: string, cats: Category[] = ALL_CATEGORIES, 
   return [...map.values()].sort((a, b) => +b.publishedAt - +a.publishedAt);
 }
 
-/** Upsert feed items, then (optionally) resolve URL + scrape full text for pending ones. */
+/** Insert new feed items, then (optionally) resolve URL + scrape full text. */
 export async function storeAndEnrich(
   items: FeedItem[],
   opts: { date: string; full?: boolean; concurrency?: number },
@@ -56,10 +62,9 @@ export async function storeAndEnrich(
 ): Promise<NewsArticle[]> {
   if (!items.length) return [];
   const { date, full = true, concurrency = 5 } = opts;
-  const collection = (await getMongoDb()).collection<NewsArticle>("news_articles");
-  const ids = items.map((i) => i.id);
+  const collection = (await getMongoDb()).collection<NewsArticle>("new_articles_data");
 
-  await collection.bulkWrite(
+  const result = await collection.bulkWrite(
     items.map((item) => (
       {
         updateOne: {
@@ -72,22 +77,35 @@ export async function storeAndEnrich(
               source: item.source,
               sourceUrl: item.sourceUrl,
               publishedAt: item.publishedAt,
-              date,
+              date: Number.isNaN(item.publishedAt.getTime())
+                ? date
+                : item.publishedAt.toISOString().slice(0, 10),
+              categories: item.categories,
               description: item.description,
               isTechnology: item.categories.includes("technology"),
               status: "pending",
               embedded: false,
               fetchedAt: new Date(),
             },
-            $addToSet: { categories: { $each: item.categories } },
           },
           upsert: true,
         },
       }))
   );
+  const insertedItems = items.filter(
+    (_, index) => result.upsertedIds[index] !== undefined
+  );
+  const insertedIds = insertedItems.map((item) => item.id);
+  const insertedItemsById = new Map(insertedItems.map((item) => [item.id, item]));
+
+  for (const item of insertedItems) {
+    console.info(`Saved news record to MongoDB: ${item.title} (${item.id})`);
+  }
+
+  if (!insertedIds.length) return [];
 
   if (full) {
-    const pending = await collection.find({ _id: { $in: ids }, status: "pending" }).toArray();
+    const pending = await collection.find({ _id: { $in: insertedIds }, status: "pending" }).toArray();
     const limit = pLimit(concurrency);
 
     await Promise.all(
@@ -102,6 +120,7 @@ export async function storeAndEnrich(
             });
 
             const url = await decodeGoogleNewsUrl(doc.googleLink);
+
             if (!url) throw new Error("decode_failed");
             const article = await extractArticle(url);
             if (article.wordCount < 80) throw new Error("too_short_or_paywalled");
@@ -115,29 +134,56 @@ export async function storeAndEnrich(
               { $set: { url, ...article, isTechnology, status: "done" } }
             );
           } catch (error) {
+            const errorMessage =
+              error instanceof Error ? error.message : String(error);
+            console.log(
+              "Failed to scrape article:",
+              doc.googleLink,
+              errorMessage
+            );
             // report?.({
             //   title: `Failed to scrape ${doc.title}`,
             //   step: "fetching",
             //   type: "error",
             //   message: "Failed to fetch article content",
             // });
-            await collection.updateOne(
+            const failureResult = await collection.updateOne(
               { _id: doc._id },
               {
+                $setOnInsert: {
+                  guid: doc.guid,
+                  title: doc.title,
+                  googleLink: doc.googleLink,
+                  source: doc.source,
+                  sourceUrl: doc.sourceUrl,
+                  publishedAt: doc.publishedAt,
+                  date: doc.date,
+                  categories: doc.categories ?? [],
+                  description: doc.description,
+                  isTechnology: doc.isTechnology,
+                  embedded: false,
+                  fetchedAt: doc.fetchedAt ?? new Date(),
+                },
                 $set: {
                   status: "failed",
-                  error: error instanceof Error ? error.message : String(error),
+                  error: errorMessage,
+                  rss: insertedItemsById.get(doc._id)?.rss,
                 },
-              }
+              },
+              { upsert: true }
             );
-
+            if (failureResult.modifiedCount > 0 || failureResult.upsertedCount > 0) {
+              console.info(
+                `Saved Google RSS fallback after scrape failure: ${doc.title} (${doc._id})`
+              );
+            }
           }
         })
       )
     );
   }
 
-  const docs = await collection.find({ _id: { $in: ids } }).toArray();
+  const docs = await collection.find({ _id: { $in: insertedIds } }).toArray();
   const byId = new Map(docs.map((doc) => [doc._id, doc]));
-  return ids.map((id) => byId.get(id)).filter((doc): doc is NewsArticle => !!doc);
+  return insertedIds.map((id) => byId.get(id)).filter((doc): doc is NewsArticle => !!doc);
 }
