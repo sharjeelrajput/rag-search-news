@@ -37,7 +37,6 @@ export async function retrieveNews(
   // 1. Generate query embedding.
   const queryVector = await generateQueryEmbedding(query);
 
-  console.log(" --- Generate Query embedding ", queryVector);
   // 2. Run hybrid retrieval in Qdrant.
   const response = await qdrant.query(COLLECTION_NAME, {
     prefetch: [

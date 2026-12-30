@@ -1,3 +1,4 @@
+// import { Strong } from './../../node_modules/@types/mdast/index.d';
 
 import { ObjectId } from "mongodb";
 import { getMongoDb } from "@/lib/mongodb";
@@ -5,83 +6,93 @@ import { getMongoDb } from "@/lib/mongodb";
 const CONVERSATIONS = "conversations";
 const MESSAGES = "messages";
 
-export async function createConversation(userId: string) {
-  const db = await getMongoDb();
+export async function createConversation(userId: string, conversationId : string, agentId : string) {
+    const db = await getMongoDb();
 
-  const conversation = {
-    userId,
-    title: "New conversation",
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  };
+    const conversation = {
+        userId,
+        title: "New conversation",
+        conversationId: new ObjectId(conversationId),
+        agentId ,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+    };
 
-  const result = await db
-    .collection(CONVERSATIONS)
-    .insertOne(conversation);
+    const result = await db
+        .collection(CONVERSATIONS)
+        .insertOne(conversation);
 
-  return {
-    ...conversation,
-    _id: result.insertedId,
-  };
+    return {
+        ...conversation,
+        _id: result.insertedId,
+    };
 }
 
 export async function saveMessage({
-  conversationId,
-  role,
-  content,
-  retrievedSources = [],
-}: {
-  conversationId: string;
-  role: "user" | "assistant";
-  content: string;
-  retrievedSources?: any[];
-}) {
-  const db = await getMongoDb();
-
-  const conversationObjectId = new ObjectId(conversationId);
-
-  const message = {
-    conversationId: conversationObjectId,
+    conversationId,
     role,
     content,
-    retrievedSources,
-    createdAt: new Date(),
-  };
+    retrievedSources = [],
+}: {
+    conversationId: string;
+    role: "user" | "assistant";
+    content: string;
+    retrievedSources?: any[];
+}) {
+    const db = await getMongoDb();
 
-  const result = await db
-    .collection(MESSAGES)
-    .insertOne(message);
+    const conversationObjectId = new ObjectId(conversationId);
 
-  await db.collection(CONVERSATIONS).updateOne(
-    { _id: conversationObjectId },
-    { $set: { updatedAt: new Date() } }
-  );
+    const message = {
+        conversationId: conversationObjectId,
+        role,
+        content,
+        retrievedSources,
+        createdAt: new Date(),
+    };
 
-  return {
-    ...message,
-    _id: result.insertedId,
-  };
+    const result = await db
+        .collection(MESSAGES)
+        .insertOne(message);
+
+    await db.collection(CONVERSATIONS).updateOne(
+        { _id: conversationObjectId },
+        { $set: { updatedAt: new Date() } }
+    );
+
+    return {
+        ...message,
+        _id: result.insertedId,
+    };
+}
+
+export async function getConversation({ conversationId }:
+    { conversationId: string }) {
+    const db = await getMongoDb();
+    return await db.collection(CONVERSATIONS).findOne({
+        conversationId: new ObjectId(conversationId)
+    });
 }
 
 export async function getConversationHistory({
-  conversationId,
-  limit = 10,
+    conversationId,
+    limit = 10,
 }: {
-  conversationId: string;
-  limit?: number;
+    conversationId: string;
+    limit?: number;
 }) {
-  const db = await getMongoDb();
+    const db = await getMongoDb();
 
-  const messages = await db
-    .collection(MESSAGES)
-    .find({
-      conversationId: new ObjectId(conversationId),
-    })
-    .sort({ createdAt: -1 })
-    .limit(limit)
-    .toArray();
+    const messages = await db
+        .collection(MESSAGES)
+        .find({
+            conversationId: new ObjectId(conversationId),
+        })
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .toArray();
 
-  return messages.reverse();
+    return messages.reverse();
 }
 
 export async function getConversationSources(
@@ -89,19 +100,23 @@ export async function getConversationSources(
 ) {
   const db = await getMongoDb();
 
-  const messages = await db
+  const message = await db
     .collection(MESSAGES)
-    .find({
-      conversationId: new ObjectId(conversationId),
-      role: "assistant",
-    })
-    .sort({ createdAt: 1 })
-    .toArray();
+    .findOne(
+      {
+        conversationId: new ObjectId(conversationId),
+        role: "assistant",
+        retrievedSources: { $exists: true, $ne: [] },
+      },
+      {
+        sort: { createdAt: -1 },
+      }
+    );
 
-  return messages.flatMap((message) =>
-    (message.retrievedSources || []).map((source: any) => ({
+  return (message?.retrievedSources || []).map(
+    (source: any) => ({
       ...source,
-      messageId: message._id.toString(),
-    }))
+      messageId: message?._id.toString(),
+    })
   );
 }
